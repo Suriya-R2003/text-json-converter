@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ConvertKit — Text ↔ JSON</title>
+  
+  <!-- Favicon -->
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bg: '#0f0f0f',
+            elevated: '#1a1a1a',
+            card: '#222222',
+            border: '#333333',
+            fg: '#f0ece4',
+            muted: '#8a8578',
+            accent: '#e8a830',
+            'accent-hover': '#f0b840',
+          },
+          fontFamily: {
+            sans: ['Space Grotesk', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  
+  <!-- Fonts & Icons -->
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+  <style>
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+
+    /* Page transitions */
+    .page { 
+      position: absolute; inset: 0; 
+      opacity: 0; pointer-events: none; 
+      transform: translateY(16px); 
+      transition: opacity 0.4s ease, transform 0.4s ease; 
+    }
+    .page.active { opacity: 1; pointer-events: all; transform: translateY(0); }
+
+    /* Ambient background blobs */
+    .blob {
+      position: absolute; border-radius: 50%; 
+      filter: blur(120px); opacity: 0.35; 
+      animation: blobFloat 20s ease-in-out infinite alternate;
+    }
+    @keyframes blobFloat {
+      0% { transform: translate(0, 0) scale(1); }
+      50% { transform: translate(30px, -40px) scale(1.05); }
+      100% { transform: translate(10px, -10px) scale(1.02); }
+    }
+
+    /* Grid background */
+    .grid-bg {
+      background-image: 
+        linear-gradient(rgba(232,168,48,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(232,168,48,0.03) 1px, transparent 1px);
+      background-size: 60px 60px;
+    }
+
+    /* Pulse animation */
+    @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .dot-pulse { animation: pulse-dot 2s ease-in-out infinite; }
+
+    /* Toast animations */
+    @keyframes toastIn { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: translateX(0); } }
+    @keyframes toastOut { to { opacity: 0; transform: translateX(40px); } }
+    .toast-in { animation: toastIn 0.3s ease forwards; }
+    .toast-out { animation: toastOut 0.3s ease forwards; }
+
+    /* Icon pulse */
+    @keyframes iconGlow { 
+      0%, 100% { box-shadow: 0 8px 32px rgba(232,168,48,0.25); } 
+      50% { box-shadow: 0 8px 48px rgba(232,168,48,0.45); } 
+    }
+  </style>
+</head>
+<body class="bg-bg text-fg font-sans min-h-screen overflow-x-hidden">
+
+  <!-- ATMOSPHERE BACKGROUND -->
+  <div class="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+    <div class="blob w-[500px] h-[500px] bg-amber-500/20 top-[-150px] right-[-100px]"></div>
+    <div class="blob w-[400px] h-[400px] bg-amber-500/10 bottom-[-100px] left-[-80px]" style="animation-delay: -10s;"></div>
+  </div>
+  <div class="fixed inset-0 z-0 pointer-events-none grid-bg"></div>
+  <canvas id="particles-canvas" class="fixed inset-0 z-0 pointer-events-none"></canvas>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="fixed bottom-6 right-6 z-50 flex flex-col gap-3"></div>
+
+  <!-- ===== PAGE: LANDING ===== -->
+  <section class="page active flex flex-col items-center" id="page-landing">
+    <div class="flex-1 flex flex-col items-center justify-center p-8 gap-12 max-w-4xl w-full">
+      
+      <!-- Brand -->
+      <div class="text-center" style="animation: fadeInUp 0.6s ease both;">
+        <div class="w-20 h-20 mx-auto mb-6 bg-gradient-to-br from-accent to-amber-600 rounded-2xl flex items-center justify-center text-4xl text-bg shadow-lg" style="animation: iconGlow 3s ease-in-out infinite;">
+          <i class="fas fa-exchange-alt"></i>
+        </div>
+        <h1 class="text-5xl md:text-7xl font-bold tracking-tighter">
+          Text <span class="text-accent">&harr;</span> JSON
+        </h1>
+        <p class="mt-4 text-lg text-muted font-light max-w-md mx-auto leading-relaxed">
+          Convert plain text files into structured JSON and back. Fast, local, and private.
+        </p>
+      </div>
+
+      <!-- Option Cards -->
+      <div class="grid md:grid-cols-2 gap-6 w-full" style="animation: fadeInUp 0.6s ease 0.15s both;">
+        
+        <!-- Card 1: Text to JSON -->
+        <div onclick="navigateTo('text-to-json')" tabindex="0" role="button" class="group relative bg-card border border-border rounded-xl p-8 cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:border-accent hover:shadow-xl hover:shadow-amber-500/10 overflow-hidden">
+          <div class="absolute inset-0 bg-gradient-to-br from-amber-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
+          <div class="relative z-10">
+            <div class="w-14 h-14 bg-bg rounded-xl flex items-center justify-center text-xl text-accent mb-5 border border-border transition-all duration-300 group-hover:bg-accent group-hover:text-bg group-hover:border-accent">
+              <i class="fas fa-file-alt"></i>
+            </div>
+            <h2 class="text-2xl font-semibold mb-2">Text to JSON</h2>
+            <p class="text-sm text-muted leading-relaxed">Upload a .txt file and get structured JSON output with smart parsing.</p>
+            <div class="mt-5 text-accent text-sm font-medium flex items-center gap-2 transition-all duration-300 group-hover:gap-3">
+              Get started <i class="fas fa-arrow-right"></i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 2: JSON to Text -->
+        <div onclick="navigateTo('json-to-text')" tabindex="0" role="button" class="group relative bg-card border border-border rounded-xl p-8 cursor-pointer transition-all duration-300 hover:-translate-y-1 hover:border-accent hover:shadow-xl hover:shadow-amber-500/10 overflow-hidden">
+          <div class="absolute inset-0 bg-gradient-to-br from-amber-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
+          <div class="relative z-10">
+            <div class="w-14 h-14 bg-bg rounded-xl flex items-center justify-center text-xl text-accent mb-5 border border-border transition-all duration-300 group-hover:bg-accent group-hover:text-bg group-hover:border-accent">
+              <i class="fas fa-code"></i>
+            </div>
+            <h2 class="text-2xl font-semibold mb-2">JSON to Text</h2>
+            <p class="text-sm text-muted leading-relaxed">Upload a .json file and get a clean, readable plain text representation.</p>
+            <div class="mt-5 text-accent text-sm font-medium flex items-center gap-2 transition-all duration-300 group-hover:gap-3">
+              Get started <i class="fas fa-arrow-right"></i>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== PAGE: TEXT TO JSON ===== -->
+  <section class="page flex flex-col items-center" id="page-text-to-json">
+    <nav class="w-full p-5 flex items-center gap-4">
+      <button onclick="navigateTo('landing')" class="flex items-center gap-2 bg-card border border-border text-muted px-4 py-2 rounded-lg text-sm font-medium transition-all hover:text-accent hover:border-accent hover:bg-amber-500/10">
+        <i class="fas fa-arrow-left"></i> Back
+      </button>
+      <div class="text-lg font-semibold">Text <span class="text-accent">&rarr;</span> JSON</div>
+    </nav>
+    
+    <div class="flex-1 flex flex-col items-center p-6 pt-2 max-w-4xl w-full gap-5 overflow-y-auto">
+      
+      <!-- Upload Zone -->
+      <div id="t2j-upload-zone" class="w-full border-2 border-dashed border-border rounded-xl p-12 text-center cursor-pointer bg-card transition-all hover:border-accent hover:bg-amber-500/5">
+        <div class="text-4xl text-muted mb-4 transition-all hover:text-accent"><i class="fas fa-cloud-upload-alt"></i></div>
+        <h3 class="text-lg font-semibold mb-1">Drop your text file here</h3>
+        <p class="text-sm text-muted">or click to browse — accepts .txt files</p>
+        <input type="file" id="t2j-file-input" accept=".txt,.text" class="hidden">
+      </div>
+
+      <!-- File Info -->
+      <div id="t2j-file-info" class="hidden w-full items-center gap-4 bg-card border border-border rounded-lg p-4">
+        <div class="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-accent flex-shrink-0">
+          <i class="fas fa-file-alt"></i>
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium truncate" id="t2j-file-name"></div>
+          <div class="text-xs text-muted" id="t2j-file-size"></div>
+        </div>
+        <button onclick="clearFile('t2j')" class="text-muted hover:text-red-400 transition-colors px-2"><i class="fas fa-times"></i></button>
+      </div>
+
+      <!-- Convert Button -->
+      <button id="t2j-convert-btn" disabled onclick="convertTextToJson()" class="w-full py-4 bg-gradient-to-r from-accent to-amber-600 text-bg font-semibold text-lg rounded-lg transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-amber-500/30 disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none flex items-center justify-center gap-2">
+        <i class="fas fa-bolt"></i> Convert to JSON
+      </button>
+
+      <!-- Output -->
+      <div id="t2j-output" class="hidden w-full flex flex-col gap-3">
+        <div class="flex items-center justify-between flex-wrap gap-3">
+          <div class="text-sm font-medium text-muted flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-green-400 dot-pulse"></span> JSON Output
+          </div>
+          <div class="flex gap-2">
+            <button onclick="copyOutput('t2j')" class="flex items-center gap-2 bg-card border border-border text-fg px-4 py-2 rounded-lg text-sm font-medium transition-all hover:border-accent hover:text-accent hover:bg-amber-500/10">
+              <i class="fas fa-copy"></i> Copy
+            </button>
+            <button onclick="downloadOutput('t2j', 'json')" class="flex items-center gap-2 bg-card border border-border text-fg px-4 py-2 rounded-lg text-sm font-medium transition-all hover:border-accent hover:text-accent hover:bg-amber-500/10">
+              <i class="fas fa-download"></i> Download
+            </button>
+          </div>
+        </div>
+        <div class="w-full bg-bg border border-border rounded-lg p-5 font-mono text-sm leading-relaxed max-h-[420px] overflow-auto whitespace-pre-wrap break-words" id="t2j-code-output"></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== PAGE: JSON TO TEXT ===== -->
+  <section class="page flex flex-col items-center" id="page-json-to-text">
+    <nav class="w-full p-5 flex items-center gap-4">
+      <button onclick="navigateTo('landing')" class="flex items-center gap-2 bg-card border border-border text-muted px-4 py-2 rounded-lg text-sm font-medium transition-all hover:text-accent hover:border-accent hover:bg-amber-500/10">
+        <i class="fas fa-arrow-left"></i> Back
+      </button>
+      <div class="text-lg font-semibold">JSON <span class="text-accent">&rarr;</span> Text</div>
+    </nav>
+    
+    <div class="flex-1 flex flex-col items-center p-6 pt-2 max-w-4xl w-full gap-5 overflow-y-auto">
+      
+      <!-- Upload Zone -->
+      <div id="j2t-upload-zone" class="w-full border-2 border-dashed border-border rounded-xl p-12 text-center cursor-pointer bg-card transition-all hover:border-accent hover:bg-amber-500/5">
+        <div class="text-4xl text-muted mb-4 transition-all hover:text-accent"><i class="fas fa-cloud-upload-alt"></i></div>
+        <h3 class="text-lg font-semibold mb-1">Drop your JSON file here</h3>
+        <p class="text-sm text-muted">or click to browse — accepts .json files</p>
+        <input type="file" id="j2t-file-input" accept=".json,application/json" class="hidden">
+      </div>
+
+      <!-- File Info -->
+      <div id="j2t-file-info" class="hidden w-full items-center gap-4 bg-card border border-border rounded-lg p-4">
+        <div class="w-10 h-10 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-accent flex-shrink-0">
+          <i class="fas fa-code"></i>
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="text-sm font-medium truncate" id="j2t-file-name"></div>
+          <div class="text-xs text-muted" id="j2t-file-size"></div>
+        </div>
+        <button onclick="clearFile('j2t')" class="text-muted hover:text-red-400 transition-colors px-2"><i class="fas fa-times"></i></button>
+      </div>
+
+      <!-- Convert Button -->
+      <button id="j2t-convert-btn" disabled onclick="convertJsonToText()" class="w-full py-4 bg-gradient-to-r from-accent to-amber-600 text-bg font-semibold text-lg rounded-lg transition-all hover:-translate-y-0.5 hover:shadow-lg hover:shadow-amber-500/30 disabled:opacity-40 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none flex items-center justify-center gap-2">
+        <i class="fas fa-bolt"></i> Convert to Text
+      </button>
+
+      <!-- Output -->
+      <div id="j2t-output" class="hidden w-full flex flex-col gap-3">
+        <div class="flex items-center justify-between flex-wrap gap-3">
+          <div class="text-sm font-medium text-muted flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-green-400 dot-pulse"></span> Text Output
+          </div>
+          <div class="flex gap-2">
+            <button onclick="copyOutput('j2t')" class="flex items-center gap-2 bg-card border border-border text-fg px-4 py-2 rounded-lg text-sm font-medium transition-all hover:border-accent hover:text-accent hover:bg-amber-500/10">
+              <i class="fas fa-copy"></i> Copy
+            </button>
+            <button onclick="downloadOutput('j2t', 'txt')" class="flex items-center gap-2 bg-card border border-border text-fg px-4 py-2 rounded-lg text-sm font-medium transition-all hover:border-accent hover:text-accent hover:bg-amber-500/10">
+              <i class="fas fa-download"></i> Download
+            </button>
+          </div>
+        </div>
+        <div class="w-full bg-bg border border-border rounded-lg p-5 font-mono text-sm leading-relaxed max-h-[420px] overflow-auto whitespace-pre-wrap break-words" id="j2t-code-output"></div>
+      </div>
+
+    </div>
+  </section>
+
+  <script>
+    // ============================
+    // State & Navigation
+    // ============================
+    const state = { currentPage: 'landing', files: { t2j: null, j2t: null }, outputs: { t2j: '', j2t: '' } };
+
+    function navigateTo(page) {
+      const current = document.getElementById('page-' + state.currentPage);
+      const target = document.getElementById('page-' + page);
+      if (!current || !target || state.currentPage === page) return;
+      current.classList.remove('active');
+      setTimeout(() => { target.classList.add('active'); state.currentPage = page; }, 100);
+    }
+
+    // ============================
+    // File Upload Handling
+    // ============================
+    function setupUploadZone(zoneId, inputId, prefix) {
+      const zone = document.getElementById(zoneId);
+      const input = document.getElementById(inputId);
+
+      zone.addEventListener('click', () => input.click());
+      zone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+      input.addEventListener('change', () => { if (input.files.length > 0) handleFile(input.files[0], prefix); });
+      zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('border-accent', 'bg-amber-500/5'); });
+      zone.addEventListener('dragleave', () => { zone.classList.remove('border-accent', 'bg-amber-500/5'); });
+      zone.addEventListener('drop', e => {
+        e.preventDefault(); zone.classList.remove('border-accent', 'bg-amber-500/5');
+        if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0], prefix);
+      });
+    }
+
+    function handleFile(file, prefix) {
+      if (prefix === 't2j' && !file.name.match(/\.(txt|text)$/i)) { showToast('Please upload a .txt file', 'error'); return; }
+      if (prefix === 'j2t' && !file.name.match(/\.(json)$/i)) { showToast('Please upload a .json file', 'error'); return; }
+
+      state.files[prefix] = file;
+      const infoDiv = document.getElementById(prefix + '-file-info');
+      infoDiv.classList.remove('hidden');
+      infoDiv.classList.add('flex'); // Tailwind flex
+      
+      document.getElementById(prefix + '-file-name').textContent = file.name;
+      document.getElementById(prefix + '-file-size').textContent = formatFileSize(file.size);
+      document.getElementById(prefix + '-convert-btn').disabled = false;
+      document.getElementById(prefix + '-output').classList.add('hidden');
+    }
+
+    function clearFile(prefix) {
+      state.files[prefix] = null; state.outputs[prefix] = '';
+      const infoDiv = document.getElementById(prefix + '-file-info');
+      infoDiv.classList.add('hidden');
+      infoDiv.classList.remove('flex');
+      document.getElementById(prefix + '-convert-btn').disabled = true;
+      document.getElementById(prefix + '-output').classList.add('hidden');
+      document.getElementById(prefix + '-file-input').value = '';
+    }
+
+    function formatFileSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    setupUploadZone('t2j-upload-zone', 't2j-file-input', 't2j');
+    setupUploadZone('j2t-upload-zone', 'j2t-file-input', 'j2t');
+
+    // ============================
+    // Conversions
+    // ============================
+    function convertTextToJson() {
+      const file = state.files.t2j; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const json = smartTextToJson(e.target.result);
+          const jsonString = JSON.stringify(json, null, 2);
+          state.outputs.t2j = jsonString;
+          document.getElementById('t2j-code-output').textContent = jsonString;
+          document.getElementById('t2j-output').classList.remove('hidden');
+          showToast('Conversion successful!', 'success');
+        } catch (err) { showToast('Conversion failed: ' + err.message, 'error'); }
+      };
+      reader.readAsText(file);
+    }
+
+    function convertJsonToText() {
+      const file = state.files.j2t; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const json = JSON.parse(e.target.result);
+          const output = jsonToReadableText(json);
+          state.outputs.j2t = output;
+          document.getElementById('j2t-code-output').textContent = output;
+          document.getElementById('j2t-output').classList.remove('hidden');
+          showToast('Conversion successful!', 'success');
+        } catch (err) { showToast('Invalid JSON: ' + err.message, 'error'); }
+      };
+      reader.readAsText(file);
+    }
+
+    // Smart Text to JSON Parser
+    function smartTextToJson(text) {
+      const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
+      if (lines.length === 0) return { data: [] };
+
+      const kvColonCount = lines.filter(l => /^\s*[^:]+\s*:\s*.+$/.test(l)).length;
+      const kvEqualsCount = lines.filter(l => /^\s*[^=]+\s*=\s*.+$/.test(l)).length;
+
+      if (kvColonCount > lines.length * 0.6) {
+        const obj = {};
+        lines.forEach(line => { const idx = line.indexOf(':'); obj[line.substring(0, idx).trim()] = parseValue(line.substring(idx + 1).trim()); });
+        return obj;
+      }
+      if (kvEqualsCount > lines.length * 0.6) {
+        const obj = {};
+        lines.forEach(line => { const idx = line.indexOf('='); obj[line.substring(0, idx).trim()] = parseValue(line.substring(idx + 1).trim()); });
+        return obj;
+      }
+
+      const commaCount = lines[0].split(',').length - 1;
+      const tabCount = lines[0].split('\t').length - 1;
+
+      if (commaCount >= 1 && lines.length > 1) {
+        const avgCommas = lines.slice(0, 5).reduce((sum, l) => sum + l.split(',').length - 1, 0) / Math.min(5, lines.length);
+        if (avgCommas >= 1) return parseDelimited(lines, ',');
+      }
+      if (tabCount >= 1 && lines.length > 1) {
+        const avgTabs = lines.slice(0, 5).reduce((sum, l) => sum + l.split('\t').length - 1, 0) / Math.min(5, lines.length);
+        if (avgTabs >= 1) return parseDelimited(lines, '\t');
+      }
+
+      return { data: lines.map(line => { const parts = line.split(/\s{2,}|\t/); if (parts.length > 1) { const obj = {}; parts.forEach((p, i) => obj['field_' + (i + 1)] = parseValue(p.trim())); return obj; } return parseValue(line.trim()); }), totalLines: lines.length };
+    }
+
+    function parseDelimited(lines, delimiter) {
+      const headers = splitRespectingQuotes(lines[0], delimiter).map(h => h.trim().replace(/^"|"$/g, ''));
+      const data = [];
+      for (let i = 1; i < lines.length; i++) {
+        const values = splitRespectingQuotes(lines[i], delimiter);
+        const obj = {};
+        headers.forEach((header, idx) => { obj[header] = parseValue((values[idx] || '').trim().replace(/^"|"$/g, '')); });
+        data.push(obj);
+      }
+      return { headers, data, totalRecords: data.length };
+    }
+
+    function splitRespectingQuotes(line, delimiter) {
+      const result = []; let current = ''; let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') inQuotes = !inQuotes;
+        else if (ch === delimiter && !inQuotes) { result.push(current); current = ''; }
+        else current += ch;
+      }
+      result.push(current); return result;
+    }
+
+    function parseValue(val) {
+      if (val === '') return '';
+      if (val === 'true' || val === 'TRUE') return true;
+      if (val === 'false' || val === 'FALSE') return false;
+      if (val === 'null' || val === 'NULL') return null;
+      const num = Number(val); if (!isNaN(num) && val.trim() !== '') return num;
+      return val;
+    }
+
+    // JSON to Readable Text
+    function jsonToReadableText(json, indent = 0) {
+      const prefix = '  '.repeat(indent); const lines = [];
+      if (Array.isArray(json)) {
+        if (json.length === 0) return prefix + '(empty array)';
+        json.forEach((item, i) => {
+          if (typeof item === 'object' && item !== null) { lines.push(prefix + '--- Item ' + (i + 1) + ' ---'); lines.push(jsonToReadableText(item, indent)); }
+          else lines.push(prefix + '[' + (i + 1) + '] ' + String(item));
+        });
+      } else if (typeof json === 'object' && json !== null) {
+        Object.keys(json).forEach(key => {
+          const value = json[key];
+          if (typeof value === 'object' && value !== null) { lines.push(prefix + key + ':'); lines.push(jsonToReadableText(value, indent + 1)); }
+          else lines.push(prefix + key + ': ' + (value === null ? '(null)' : String(value)));
+        });
+      } else lines.push(prefix + String(json));
+      return lines.join('\n');
+    }
+
+    // ============================
+    // Copy & Download
+    // ============================
+    function copyOutput(prefix) {
+      if (!state.outputs[prefix]) return;
+      navigator.clipboard.writeText(state.outputs[prefix]).then(() => showToast('Copied to clipboard!', 'success')).catch(() => showToast('Failed to copy', 'error'));
+    }
+
+    function downloadOutput(prefix, ext) {
+      if (!state.outputs[prefix]) return;
+      const baseName = (state.files[prefix]?.name || 'converted').replace(/\.[^.]+$/, '');
+      const fileName = baseName + '_converted.' + ext;
+      const blob = new Blob([state.outputs[prefix]], { type: ext === 'json' ? 'application/json' : 'text/plain' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fileName;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      showToast('Downloaded: ' + fileName, 'success');
+    }
+
+    // ============================
+    // Toasts
+    // ============================
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = `toast-in flex items-center gap-3 bg-card border border-border px-5 py-3 rounded-lg text-sm font-medium shadow-xl max-w-xs ${type === 'error' ? 'border-l-4 border-l-red-400' : 'border-l-4 border-l-green-400'}`;
+      toast.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle text-green-400' : 'exclamation-circle text-red-400'}"></i> ${message}`;
+      container.appendChild(toast);
+      setTimeout(() => { toast.classList.remove('toast-in'); toast.classList.add('toast-out'); setTimeout(() => toast.remove(), 300); }, 3000);
+    }
+
+    // ============================
+    // Particle Background
+    // ============================
+    (function() {
+      const canvas = document.getElementById('particles-canvas');
+      const ctx = canvas.getContext('2d');
+      let particles = []; let w, h; let mouse = { x: -1000, y: -1000 };
+
+      function resize() { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; }
+      resize(); window.addEventListener('resize', resize);
+      document.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+
+      for (let i = 0; i < 40; i++) {
+        particles.push({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.3, size: Math.random() * 1.5 + 0.5, alpha: Math.random() * 0.3 + 0.1 });
+      }
+
+      function animate() {
+        ctx.clearRect(0, 0, w, h);
+        particles.forEach(p => {
+          p.x += p.vx; p.y += p.vy;
+          if (p.x < 0) p.x = w; if (p.x > w) p.x = 0; if (p.y < 0) p.y = h; if (p.y > h) p.y = 0;
+          const dx = p.x - mouse.x; const dy = p.y - mouse.y; const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 150) { const force = (150 - dist) / 150 * 0.015; p.vx += (dx / dist) * force; p.vy += (dy / dist) * force; }
+          p.vx *= 0.999; p.vy *= 0.999;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fillStyle = `rgba(232, 168, 48, ${p.alpha})`; ctx.fill();
+        });
+        for (let i = 0; i < particles.length; i++) {
+          for (let j = i + 1; j < particles.length; j++) {
+            const dx = particles[i].x - particles[j].x; const dy = particles[i].y - particles[j].y; const dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 120) { ctx.beginPath(); ctx.moveTo(particles[i].x, particles[i].y); ctx.lineTo(particles[j].x, particles[j].y); ctx.strokeStyle = `rgba(232, 168, 48, ${0.05 * (1 - dist / 120)})`; ctx.lineWidth = 0.5; ctx.stroke(); }
+          }
+        }
+        requestAnimationFrame(animate);
+      }
+      
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) animate();
+    })();
+  </script>
+</body>
+</html>
